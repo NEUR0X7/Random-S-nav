@@ -498,7 +498,7 @@ addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(['dersler',
 function boot(saved){
   saved=saved||{};
   attempts=store.get('sinav.attempts',[]);
-  fetch('bank.json').then(r=>r.json()).then(d=>{
+  fetch('bank.json',{cache:'no-cache'}).then(r=>r.json()).then(d=>{
     builtin=d.map(c=>({id:c.id,name:c.name,count:c.questions.length,questions:c.questions,src:'builtin'}));
     if(saved.S){S=saved.S;filter=saved.filter||'w';show('quiz');renderQ()}
     else if(saved.R&&saved.view==='sonuc'){R=saved.R;filter=saved.filter||'w';show('sonuc');renderResult()}
