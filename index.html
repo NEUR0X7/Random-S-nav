@@ -68,6 +68,9 @@ main.wrap{padding-top:clamp(24px,5vw,56px);padding-bottom:80px}
 .big.hi{box-shadow:inset 0 -.18em 0 var(--acc)}
 .figs{display:flex;gap:28px;flex-wrap:wrap;margin-top:14px}
 .figs div{font-size:14px;color:var(--mute)}.figs b{display:block;font-size:28px;color:var(--ink)}
+.again{margin-top:10px}.again select{width:auto;flex:0 1 160px}
+dialog{border:2px solid var(--ink);background:var(--bg);color:var(--ink);padding:24px;width:min(460px,calc(100vw - 32px))}
+dialog::backdrop{background:rgb(0 0 0/.5)}dialog p{margin:12px 0 0;color:var(--mute)}
 .list{margin-top:32px;display:grid;gap:10px}
 .item{border:2px solid var(--line);padding:14px 16px}
 .item.w{border-left:6px solid var(--bad)}.item.r{border-left:6px solid var(--ok)}
@@ -127,6 +130,15 @@ main.wrap{padding-top:clamp(24px,5vw,56px);padding-bottom:80px}
     </div>
   </section>
 
+  <dialog id="q-sure" aria-labelledby="q-sure-t">
+    <h3 id="q-sure-t">Testi bitirmek istediğine emin misin?</h3>
+    <p id="q-sure-p"></p>
+    <div class="actions">
+      <button type="button" class="pri" id="q-stay" autofocus>Teste devam et</button>
+      <button type="button" id="q-end">Evet, bitir</button>
+    </div>
+  </dialog>
+
   <section id="v-sonuc" class="hidden">
     <div class="score">
       <div class="big" id="r-score"></div>
@@ -136,8 +148,11 @@ main.wrap{padding-top:clamp(24px,5vw,56px);padding-bottom:80px}
         <div class="figs" id="r-figs"></div>
         <div class="actions">
           <button type="button" class="yel" id="r-pdf">PDF raporu indir</button>
-          <button type="button" class="pri" id="r-again">Yeni karışık test</button>
           <button type="button" id="r-wrong">Yanlışlarımı tekrar çöz</button>
+        </div>
+        <div class="actions again">
+          <select id="r-size" aria-label="Yeni testteki soru sayısı"></select>
+          <button type="button" class="pri" id="r-again">Yeni karışık test</button>
         </div>
         <p class="note" id="r-pdfnote"></p>
       </div>
@@ -208,19 +223,24 @@ function statsFor(id){
   return {n:a.length,best:Math.max(...a.map(x=>x.score)),last:a[a.length-1].score,avg:Math.round(a.reduce((s,x)=>s+x.score,0)/a.length)};
 }
 
+// Soru sayısı seçenekleri; sel hazır boyutlardan biri değilse listeye eklenir.
+function sizeOptions(n,sel){
+  sel=Math.min(sel,n);
+  const sizes=[...new Set([10,20,30,50,sel])].filter(x=>x<n).sort((a,b)=>a-b);
+  return sizes.map(x=>`<option value="${x}"${x===sel?' selected':''}>${x} soru</option>`).join('')+`<option value="${n}"${sel===n?' selected':''}>Tümü (${n})</option>`;
+}
 function renderCourses(){
   const cs=allCourses();
   if(!cs.length){$('courses').innerHTML='<p class="empty">Soru bankası yüklenemedi. Sayfayı yenilemeyi dene.</p>';return}
   $('courses').innerHTML=cs.map(c=>{
     const n=c.count??c.questions?.length??0, st=statsFor(c.id);
-    const sizes=[10,20,30,50].filter(x=>x<n);
     return `<article class="card">
       <div><span class="tag">${c.src==='builtin'?'Hazır ders':c.src==='shared'?'Yüklenen ders':'Bu tarayıcıda'}</span></div>
       <h3>${esc(c.name)}</h3>
       <div class="meta">${n} soru</div>
       <div class="best">${st?`En iyi <b>${st.best}</b> · son ${st.last} · ${st.n} test`:'Henüz test çözmedin'}</div>
       <div class="row">
-        <select aria-label="Soru sayısı" data-size="${esc(c.id)}">${sizes.map(x=>`<option value="${x}"${x===20?' selected':''}>${x} soru</option>`).join('')}<option value="${n}"${sizes.includes(20)?'':' selected'}>Tümü (${n})</option></select>
+        <select aria-label="Soru sayısı" data-size="${esc(c.id)}">${sizeOptions(n,20)}</select>
         <button type="button" class="pri" data-start="${esc(c.id)}">Başla</button>
         ${c.src==='local'?`<button type="button" data-exp="${esc(c.id)}">Paylaş</button>`:''}
         ${c.src!=='builtin'&&(c.src==='local'||canWrite)?`<button type="button" data-del="${esc(c.id)}" aria-label="Dersi sil">Sil</button>`:''}
@@ -284,6 +304,11 @@ function next(){
   if(S.items[S.pos].pick===null)return;
   if(S.pos<S.items.length-1){S.pos++;renderQ();snap();window.scrollTo(0,0)}else finish();
 }
+function askFinish(){
+  const n=S.items.length, done=S.items.filter(x=>x.pick!==null).length;
+  $('q-sure-p').textContent=!done?'Henüz soru cevaplamadın. Bitirirsen sonuç kaydedilmez, ders listesine dönersin.':done<n?`${n} sorudan ${done} tanesini cevapladın. Kalan ${n-done} soru boş sayılır.`:'Bütün soruları cevapladın.';
+  $('q-sure').showModal();
+}
 async function finish(){
   const answered=S.items.filter(x=>x.pick!==null);
   if(!answered.length){S=null;snap();show('dersler');return}
@@ -305,6 +330,8 @@ function renderResult(){
   const st=statsFor(R.course);
   $('r-sub').textContent=`${R.at} · ${R.mins} dk`+(st&&st.n>1?` · bu derste ortalaman ${st.avg}, en iyin ${st.best}`:'');
   $('r-figs').innerHTML=`<div><b>${R.correct}</b>doğru</div><div><b>${R.wrong}</b>yanlış</div>${R.blank?`<div><b>${R.blank}</b>boş</div>`:''}<div><b>${R.total}</b>soru</div>`;
+  const c=findCourse(R.course);
+  $('r-size').innerHTML=sizeOptions(c?.count??c?.questions?.length??R.total,R.next??R.total);
   $('r-wrong').disabled=!(R.wrong+R.blank);
   $('r-pdfnote').textContent='';
   document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.f===filter));
@@ -491,17 +518,20 @@ document.addEventListener('click',e=>{
   else if(t.dataset.exp)exportCourse(t.dataset.exp);
   else if(t.classList.contains('opt')&&S)answer(+t.dataset.k);
   else if(t.id==='q-next')next();
-  else if(t.id==='q-quit')finish();
+  else if(t.id==='q-quit')askFinish();
+  else if(t.id==='q-stay')$('q-sure').close();
+  else if(t.id==='q-end'){$('q-sure').close();finish()}
   else if(t.id==='r-pdf')downloadPdf();
-  else if(t.id==='r-again'){const c=findCourse(R.course);start(R.course,Math.min(R.total,c?.count??c?.questions?.length??R.total))}
+  else if(t.id==='r-again')start(R.course,+$('r-size').value);
   else if(t.id==='r-wrong')start(R.course,0,R.items.filter(x=>x.pick!==x.a).map(x=>x.i));
   else if(t.dataset.f){filter=t.dataset.f;renderResult();snap()}
   else if(t.id==='u-parse')doParse();
   else if(t.id==='u-save')saveCourse();
   else if(t.classList.contains('po')){P.qs[+t.dataset.q].a=+t.dataset.k;const y=t.getBoundingClientRect().top;renderPreview();const nb=document.querySelector(`.po[data-q="${t.dataset.q}"][data-k="${t.dataset.k}"]`);window.scrollBy(0,nb.getBoundingClientRect().top-y)}
 });
+$('r-size').addEventListener('change',()=>{R.next=+$('r-size').value;snap()});
 document.addEventListener('keydown',e=>{
-  if($('v-quiz').classList.contains('hidden')||!S||e.target.matches('input,textarea,select'))return;
+  if($('q-sure').open||$('v-quiz').classList.contains('hidden')||!S||e.target.matches('input,textarea,select'))return;
   const k=e.key.toLocaleUpperCase('tr');let i=S.items[S.pos].tf&&(k==='D'||k==='Y')?(k==='D'?0:1):L.indexOf(k);if(i<0&&/^[1-5]$/.test(k))i=+k-1;
   if(i>=0&&i<S.items[S.pos].o.length){answer(i);e.preventDefault()}
   else if(e.key==='Enter'&&S.items[S.pos].pick!==null&&document.activeElement?.id!=='q-quit'){next();e.preventDefault()}
